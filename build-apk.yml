@@ -1,0 +1,69 @@
+name: Build KamGPS Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build KamGPS APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project scaffolding if missing
+        run: |
+          if [ ! -f "android/build.gradle" ] && [ ! -f "android/build.gradle.kts" ]; then
+            cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
+            flutter create --platforms=android --org id.kamgps --project-name kamgps .
+            mkdir -p android/app/src/main
+            cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
+          fi
+
+      - name: Ensure Android minSdkVersion >= 21
+        run: |
+          if [ -f "android/app/build.gradle" ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle
+          elif [ -f "android/app/build.gradle.kts" ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle.kts
+          fi
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Generate Custom Launcher Icon
+        run: dart run flutter_launcher_icons
+
+      - name: Build Debug APK
+        run: flutter build apk --debug
+
+      - name: Rename APK output
+        run: cp build/app/outputs/flutter-apk/app-debug.apk KamGPS.apk
+
+      - name: Upload KamGPS.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KamGPS-Android-APK
+          path: KamGPS.apk
+          if-no-files-found: error
+          retention-days: 14
